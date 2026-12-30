@@ -53,21 +53,21 @@ async def proxy(request: Request, path: str):
 
     attack = inspect(request.method, raw_path, query, dict(request.headers), body)
     if attack:
-    request_id = request.headers.get("X-Request-ID", str(uuid.uuid4()))
+        request_id = request.headers.get("X-Request-ID", str(uuid.uuid4()))
 
-    return JSONResponse(
-        {
-            "code": "WAF_BLOCKED",
-            "message": "의심스러운 요청이 차단되었습니다.",
-            "rule": attack,
-            "request_id": request_id,
-        },
-        status_code=403,
-        headers={
-            "X-Request-ID": request_id,
-            "X-WAF-Action": "BLOCK",
-        },
-    )
+        return JSONResponse(
+            {
+                "code": "WAF_BLOCKED",
+                "message": "의심스러운 요청이 차단되었습니다.",
+                "rule": attack,
+                "request_id": request_id,
+            },
+            status_code=403,
+            headers={
+                "X-Request-ID": request_id,
+                "X-WAF-Action": "BLOCK",
+            },
+        )
 
     target = raw_path + b"?" + query if query else raw_path
     upstream_request = request.app.state.client.build_request(
