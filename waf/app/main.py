@@ -1,6 +1,8 @@
 import os
 from contextlib import asynccontextmanager
 
+import uuid
+
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
@@ -51,8 +53,21 @@ async def proxy(request: Request, path: str):
 
     attack = inspect(request.method, raw_path, query, dict(request.headers), body)
     if attack:
-        # TODO: 보안관리 API로 탐지 로그 전송
-        return JSONResponse({"detail": "차단된 요청입니다"}, status_code=403)
+    request_id = request.headers.get("X-Request-ID", str(uuid.uuid4()))
+
+    return JSONResponse(
+        {
+            "code": "WAF_BLOCKED",
+            "message": "의심스러운 요청이 차단되었습니다.",
+            "rule": attack,
+            "request_id": request_id,
+        },
+        status_code=403,
+        headers={
+            "X-Request-ID": request_id,
+            "X-WAF-Action": "BLOCK",
+        },
+    )
 
     target = raw_path + b"?" + query if query else raw_path
     upstream_request = request.app.state.client.build_request(
