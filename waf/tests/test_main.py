@@ -1,0 +1,51 @@
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main
+
+
+@pytest.fixture
+def client():
+    def upstream(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            201,
+            json={
+                "method": request.method,
+                "target": request.url.raw_path.decode(),
+                "body": request.content.decode(),
+            },
+            headers=[("set-cookie", "a=1"), ("set-cookie", "b=2")],
+        )
+
+    with TestClient(main.app) as test_client:
+        main.app.state.client = httpx.AsyncClient(transport=httpx.MockTransport(upstream))
+        yield test_client
+
+
+def test_health(client):
+    assert client.get("/health").json()["service"] == "waf"
+
+
+def test_forwards_request_unchanged(client):
+    response = client.post("/api/target/a%2Fb?q=%27x", content="hello")
+    assert response.status_code == 201
+    assert response.json() == {
+        "method": "POST",
+        "target": "/api/target/a%2Fb?q=%27x",
+        "body": "hello",
+    }
+    assert response.headers.get_list("set-cookie") == ["a=1", "b=2"]
+
+
+def test_blocks_detected_attack(client, monkeypatch):
+    monkeypatch.setattr(main, "inspect", lambda *args: "sql_injection")
+    assert client.get("/api/target/status").status_code == 403
+
+
+def test_returns_502_when_upstream_is_down(client):
+    def refuse(request):
+        raise httpx.ConnectError("down", request=request)
+
+    main.app.state.client = httpx.AsyncClient(transport=httpx.MockTransport(refuse))
+    assert client.get("/api/target/status").status_code == 502

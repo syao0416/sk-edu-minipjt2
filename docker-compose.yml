@@ -1,0 +1,77 @@
+name: pjt-4
+
+services:
+  # 외부에 포트를 여는 유일한 컨테이너
+  nginx:
+    image: ${DOCKERHUB_USERNAME:-local}/pjt4-nginx:${IMAGE_TAG:-latest}
+    build: ./nginx
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    depends_on:
+      waf:
+        condition: service_healthy
+      security-api:
+        condition: service_healthy
+    networks: [edge]
+    restart: unless-stopped
+
+  waf:
+    image: ${DOCKERHUB_USERNAME:-local}/pjt4-waf:${IMAGE_TAG:-latest}
+    build: ./waf
+    environment:
+      UPSTREAM_URL: http://target-app:8000
+    depends_on:
+      target-app:
+        condition: service_healthy
+    networks: [edge, app]
+    restart: unless-stopped
+
+  security-api:
+    image: ${DOCKERHUB_USERNAME:-local}/pjt4-security-api:${IMAGE_TAG:-latest}
+    build: ./security-api
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pjt4}:${POSTGRES_PASSWORD:-pjt4-local-only}@db:5432/security_db
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [edge, data]
+    restart: unless-stopped
+
+  # nginx와 네트워크를 공유하지 않으므로 WAF를 거쳐야만 접근할 수 있다
+  target-app:
+    image: ${DOCKERHUB_USERNAME:-local}/pjt4-target-app:${IMAGE_TAG:-latest}
+    build: ./target-app
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pjt4}:${POSTGRES_PASSWORD:-pjt4-local-only}@db:5432/target_db
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [app, data]
+    restart: unless-stopped
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pjt4}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pjt4-local-only}
+      POSTGRES_DB: postgres
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      # 볼륨이 비어 있는 첫 실행 때만 동작한다
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      # TCP로 확인해야 초기화용 임시 서버를 준비 완료로 오인하지 않는다
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d security_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [data]
+    restart: unless-stopped
+
+networks:
+  edge:
+  app:
+  data:
+
+volumes:
+  db-data:
