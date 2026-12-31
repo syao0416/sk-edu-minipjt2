@@ -7,6 +7,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.collector import collect_forever
+from app.errors import register_error_handlers
+from app.routers import scan_runs
 from app.database import get_db
 
 
@@ -40,3 +42,5 @@ def status(db: Session = Depends(get_db)):
 
 
 app.include_router(router)
+app.include_router(scan_runs.router)
+register_error_handlers(app)
