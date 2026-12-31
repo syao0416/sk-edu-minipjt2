@@ -1,4 +1,5 @@
 import os
+import time
 from contextlib import asynccontextmanager
 
 import uuid
@@ -46,6 +47,7 @@ def health():
 
 @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
 async def proxy(request: Request, path: str):
+    started_at = time.perf_counter()
     body = await request.body()
     # 공격자가 보낸 인코딩을 그대로 보존하기 위해 원본 경로를 쓴다
     raw_path = request.scope["raw_path"]
@@ -66,6 +68,7 @@ async def proxy(request: Request, path: str):
             headers={
                 "X-Request-ID": request_id,
                 "X-WAF-Action": "BLOCK",
+                "X-Process-Time": f"{(time.perf_counter() - started_at) * 1000:.2f}ms",
             },
         )
 
@@ -87,4 +90,6 @@ async def proxy(request: Request, path: str):
     for key, value in upstream.headers.multi_items():
         if key.lower() not in SKIP_HEADERS:
             response.headers.append(key, value)
+    response.headers["X-WAF-Action"] = "ALLOW"
+    response.headers["X-Process-Time"] = f"{(time.perf_counter() - started_at) * 1000:.2f}ms"
     return response

@@ -36,11 +36,40 @@ def test_forwards_request_unchanged(client):
         "body": "hello",
     }
     assert response.headers.get_list("set-cookie") == ["a=1", "b=2"]
+    assert response.headers["X-WAF-Action"] == "ALLOW"
+    assert response.headers["X-Process-Time"].endswith("ms")
 
 
 def test_blocks_detected_attack(client, monkeypatch):
     monkeypatch.setattr(main, "inspect", lambda *args: "sql_injection")
-    assert client.get("/api/target/status").status_code == 403
+    response = client.get("/api/target/status")
+    assert response.status_code == 403
+    assert response.json()["code"] == "WAF_BLOCKED"
+    assert response.json()["rule"] == "sql_injection"
+    assert response.headers["X-WAF-Action"] == "BLOCK"
+    assert response.headers["X-Request-ID"] == response.json()["request_id"]
+    assert response.headers["X-Process-Time"].endswith("ms")
+
+
+def test_blocks_sql_injection(client):
+    response = client.get("/api/target/status", params={"q": "' OR 1=1 --"})
+    assert response.status_code == 403
+    assert response.json()["rule"] == "SQL_INJECTION"
+    assert response.headers["X-WAF-Action"] == "BLOCK"
+
+
+def test_blocks_xss(client):
+    response = client.get("/api/target/status", params={"q": "<script>alert(1)</script>"})
+    assert response.status_code == 403
+    assert response.json()["rule"] == "XSS"
+    assert response.headers["X-WAF-Action"] == "BLOCK"
+
+
+def test_blocks_sensitive_path(client):
+    response = client.get("/.env")
+    assert response.status_code == 403
+    assert response.json()["rule"] == "SENSITIVE_PATH"
+    assert response.headers["X-WAF-Action"] == "BLOCK"
 
 
 def test_returns_502_when_upstream_is_down(client):
