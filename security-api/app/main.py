@@ -1,12 +1,24 @@
+import asyncio
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Depends, FastAPI
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.collector import collect_forever
 from app.database import get_db
 
-app = FastAPI(title="보안관리 API")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # 서버가 떠 있는 동안 GitHub Actions 결과를 주기적으로 가져온다
+    task = asyncio.create_task(collect_forever())
+    yield
+    task.cancel()
+
+
+app = FastAPI(title="보안관리 API", lifespan=lifespan)
 router = APIRouter(prefix="/api/admin")
 
 

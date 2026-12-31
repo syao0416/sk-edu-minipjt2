@@ -54,30 +54,25 @@ jobs:
       - run: pip install bandit==1.9.4 pip-audit==2.10.1
       - run: mkdir reports
 
-      # 전체 결과를 저장한다. 통과 여부는 마지막 단계에서 판정한다.
+      # 도구별 결과를 저장한다. 통과 여부는 make_result.py가 판정한다.
       - name: Bandit (소스코드 취약점)
         run: bandit -r ${{ matrix.service }}/app -f json -o reports/bandit.json --exit-zero
 
       - name: pip-audit (오픈소스 취약점)
-        id: pip_audit
         continue-on-error: true
         run: pip-audit -r ${{ matrix.service }}/requirements.txt -f json -o reports/pip-audit.json
 
+      # result.json을 만들고, 차단할 취약점이 있으면 여기서 실패한다 (기준은 스크립트에 있음)
+      - name: 보안 기준 판정
+        run: python .github/scripts/make_result.py ${{ matrix.service }} ${{ github.sha }} reports
+
+      # 차단된 경우에도 결과를 남긴다. 보안관리 API가 이 파일을 가져간다.
       - name: 결과 업로드
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: scan-${{ matrix.service }}-${{ github.sha }}
+          name: scan-${{ matrix.service }}-${{ github.run_attempt }}
           path: reports/
-
-      # 차단 기준: Bandit High 1건 이상 또는 알려진 취약점이 있는 패키지 1개 이상
-      - name: 보안 기준 판정
-        run: |
-          bandit -r ${{ matrix.service }}/app -lll
-          if [ "${{ steps.pip_audit.outcome }}" != "success" ]; then
-            echo "::error::pip-audit 기준 미달 (scan 결과 파일 확인)"
-            exit 1
-          fi
 
   image:
     needs: [test-api, test-web, scan]
