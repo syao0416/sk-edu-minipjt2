@@ -30,7 +30,10 @@ services:
     image: ${DOCKERHUB_USERNAME:-local}/pjt4-security-api:${IMAGE_TAG:-latest}
     build: ./security-api
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pjt4}:${POSTGRES_PASSWORD:-pjt4-local-only}@db:5432/security_db
+      DATABASE_URL: postgresql+psycopg://security_user:${SECURITY_DB_PASSWORD:-security-local-only}@db:5432/security_db
+      # GitHub Actions 점검 결과 수집용. 토큰이 없으면 수집만 하지 않는다
+      GITHUB_REPOSITORY: ${GITHUB_REPOSITORY:-syao0416/sk-edu-minipjt2}
+      GITHUB_READ_TOKEN: ${GITHUB_READ_TOKEN:-}
     depends_on:
       db:
         condition: service_healthy
@@ -42,7 +45,7 @@ services:
     image: ${DOCKERHUB_USERNAME:-local}/pjt4-target-app:${IMAGE_TAG:-latest}
     build: ./target-app
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pjt4}:${POSTGRES_PASSWORD:-pjt4-local-only}@db:5432/target_db
+      DATABASE_URL: postgresql+psycopg://target_user:${TARGET_DB_PASSWORD:-target-local-only}@db:5432/target_db
     depends_on:
       db:
         condition: service_healthy
@@ -55,6 +58,9 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-pjt4}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pjt4-local-only}
       POSTGRES_DB: postgres
+      # init.sql에서 API용 계정을 만들 때 쓴다
+      TARGET_DB_PASSWORD: ${TARGET_DB_PASSWORD:-target-local-only}
+      SECURITY_DB_PASSWORD: ${SECURITY_DB_PASSWORD:-security-local-only}
     volumes:
       - db-data:/var/lib/postgresql/data
       # 볼륨이 비어 있는 첫 실행 때만 동작한다

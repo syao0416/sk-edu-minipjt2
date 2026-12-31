@@ -26,10 +26,35 @@ docker compose ps
 | `target-app` | target-app | 보호 대상 샘플 앱 |
 | `db` | db | PostgreSQL (`security_db`, `target_db`) |
 
+DB 계정
+
+| 계정 | 쓰는 곳 | 접속할 수 있는 DB |
+|---|---|---|
+| `pjt4` | 초기화, 직접 점검 (관리자) | 전체 |
+| `target_user` | target-app | `target_db`만 (Owner) |
+| `security_user` | security-api | `security_db`만 (Owner) |
+
+계정은 DB를 처음 만들 때만 생성됩니다. 계정 분리 전에 실행한 적이 있으면 `docker compose down -v` 후 다시 실행합니다. 저장된 데이터는 모두 삭제됩니다.
+
 요청 경로
 
 - `/api/target` : nginx → waf → target-app
 - `/api/admin` : nginx → security-api
+
+## 테이블 변경
+
+테이블은 각 서비스의 `app/models.py`에 정의하고, 변경 이력은 Alembic으로 관리합니다. 컨테이너가 시작될 때 최신 구조가 자동으로 적용됩니다.
+
+`models.py`를 수정한 뒤 최상위 폴더의 PowerShell에서 마이그레이션 파일을 만듭니다. 보안관리 테이블이면 `target-app` 두 곳을 모두 `security-api`로 바꿉니다.
+
+```
+docker compose build target-app
+docker compose run --rm --user root -v "${PWD}/target-app:/code" target-app alembic upgrade head
+docker compose run --rm --user root -v "${PWD}/target-app:/code" target-app alembic revision --autogenerate -m "create posts"
+docker compose up -d --build
+```
+
+`migrations/versions`에 생긴 파일을 열어 내용을 확인하고 `models.py`와 함께 커밋합니다.
 
 ## 테스트
 
