@@ -1,5 +1,8 @@
 import os
+import time
 from contextlib import asynccontextmanager
+
+import uuid
 
 import httpx
 from fastapi import FastAPI, Request
@@ -44,6 +47,7 @@ def health():
 
 @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
 async def proxy(request: Request, path: str):
+    started_at = time.perf_counter()
     body = await request.body()
     # 공격자가 보낸 인코딩을 그대로 보존하기 위해 원본 경로를 쓴다
     raw_path = request.scope["raw_path"]
@@ -51,8 +55,22 @@ async def proxy(request: Request, path: str):
 
     attack = inspect(request.method, raw_path, query, dict(request.headers), body)
     if attack:
-        # TODO: 보안관리 API로 탐지 로그 전송
-        return JSONResponse({"detail": "차단된 요청입니다"}, status_code=403)
+        request_id = request.headers.get("X-Request-ID", str(uuid.uuid4()))
+
+        return JSONResponse(
+            {
+                "code": "WAF_BLOCKED",
+                "message": "의심스러운 요청이 차단되었습니다.",
+                "rule": attack,
+                "request_id": request_id,
+            },
+            status_code=403,
+            headers={
+                "X-Request-ID": request_id,
+                "X-WAF-Action": "BLOCK",
+                "X-Process-Time": f"{(time.perf_counter() - started_at) * 1000:.2f}ms",
+            },
+        )
 
     target = raw_path + b"?" + query if query else raw_path
     upstream_request = request.app.state.client.build_request(
@@ -72,4 +90,6 @@ async def proxy(request: Request, path: str):
     for key, value in upstream.headers.multi_items():
         if key.lower() not in SKIP_HEADERS:
             response.headers.append(key, value)
+    response.headers["X-WAF-Action"] = "ALLOW"
+    response.headers["X-Process-Time"] = f"{(time.perf_counter() - started_at) * 1000:.2f}ms"
     return response
