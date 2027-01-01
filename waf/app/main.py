@@ -16,7 +16,6 @@ from app.detector import inspect
 UPSTREAM_URL = os.getenv("UPSTREAM_URL", "http://localhost:8000")
 SECURITY_API_URL = os.getenv("SECURITY_API_URL", "")
 WAF_EVENT_TOKEN = os.getenv("WAF_EVENT_TOKEN", "")
-WAF_MODE = os.getenv("WAF_MODE", "block").lower()
 RATE_LIMIT = int(os.getenv("WAF_RATE_LIMIT", "60"))
 RATE_WINDOW_SECONDS = int(os.getenv("WAF_RATE_WINDOW_SECONDS", "60"))
 BLOCKED_IPS = {value.strip() for value in os.getenv("WAF_BLOCKED_IPS", "").split(",") if value.strip()}

@@ -22,7 +22,6 @@ services:
       UPSTREAM_URL: http://target-app:8000
       SECURITY_API_URL: http://security-api:8000
       WAF_EVENT_TOKEN: ${WAF_EVENT_TOKEN:-local-waf-token}
-      WAF_MODE: ${WAF_MODE:-block}
       WAF_RATE_LIMIT: ${WAF_RATE_LIMIT:-60}
       WAF_RATE_WINDOW_SECONDS: ${WAF_RATE_WINDOW_SECONDS:-60}
       WAF_BLOCKED_IPS: ${WAF_BLOCKED_IPS:-}
@@ -40,6 +39,7 @@ services:
       # GitHub Actions 점검 결과 수집용. 토큰이 없으면 수집만 하지 않는다
       GITHUB_REPOSITORY: ${GITHUB_REPOSITORY:-syao0416/sk-edu-minipjt2}
       GITHUB_READ_TOKEN: ${GITHUB_READ_TOKEN:-}
+      WAF_EVENT_TOKEN: ${WAF_EVENT_TOKEN:-local-waf-token}
     depends_on:
       db:
         condition: service_healthy
