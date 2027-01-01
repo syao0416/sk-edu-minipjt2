@@ -54,7 +54,18 @@ def inspect(
     query_text = unquote_plus(query.decode("utf-8", errors="ignore"))
     body_text = unquote_plus(body.decode("utf-8", errors="ignore"))
 
-    request_text = f"{path}?{query_text}\n{body_text}"
+    # Accept, Connection 같은 표준 헤더에는 `*/*`처럼 공격 패턴과 우연히
+    # 겹치는 값이 들어갈 수 있으므로, 사용자 입력 가능성이 높은 헤더만 검사한다.
+    inspected_headers = {
+        name: value
+        for name, value in headers.items()
+        if name.lower() in {"cookie", "authorization", "referer", "user-agent"}
+        or name.lower().startswith("x-")
+    }
+    header_text = "\n".join(
+        f"{name}: {value}" for name, value in inspected_headers.items()
+    )
+    request_text = f"{path}?{query_text}\n{header_text}\n{body_text}"
 
     if SENSITIVE_PATH.search(path):
         return "SENSITIVE_PATH"

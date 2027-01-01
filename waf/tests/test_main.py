@@ -65,6 +65,17 @@ def test_blocks_xss(client):
     assert response.headers["X-WAF-Action"] == "BLOCK"
 
 
+def test_blocks_xss_in_header(client):
+    response = client.get(
+        "/api/target/status",
+        headers={"X-Test-Input": "<script>alert(1)</script>"},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["rule"] == "XSS"
+    assert response.headers["X-WAF-Action"] == "BLOCK"
+
+
 def test_blocks_sensitive_path(client):
     response = client.get("/.env")
     assert response.status_code == 403
