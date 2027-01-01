@@ -72,6 +72,32 @@ def test_blocks_sensitive_path(client):
     assert response.headers["X-WAF-Action"] == "BLOCK"
 
 
+def test_blocks_configured_ip(client, monkeypatch):
+    monkeypatch.setattr(main, "BLOCKED_IPS", {"testclient"})
+
+    response = client.get("/api/target/status")
+
+    assert response.status_code == 403
+    assert response.json()["rule"] == "IP_BLOCKED"
+    assert response.headers["X-WAF-Action"] == "BLOCK"
+
+
+def test_blocks_rate_limited_client(client, monkeypatch):
+    monkeypatch.setattr(main, "RATE_LIMIT", 1)
+    monkeypatch.setattr(main, "RATE_WINDOW_SECONDS", 60)
+    main.REQUEST_HISTORY.clear()
+
+    first = client.get("/api/target/status")
+    second = client.get("/api/target/status")
+
+    assert first.status_code == 201
+    assert first.headers["X-WAF-Action"] == "ALLOW"
+    assert second.status_code == 403
+    assert second.json()["rule"] == "RATE_LIMIT"
+    assert second.headers["X-WAF-Action"] == "BLOCK"
+    assert second.headers["Retry-After"] == "60"
+
+
 def test_returns_502_when_upstream_is_down(client):
     def refuse(request):
         raise httpx.ConnectError("down", request=request)
