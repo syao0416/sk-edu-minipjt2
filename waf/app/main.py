@@ -1,4 +1,7 @@
 import os
+from collections import defaultdict, deque
+from datetime import datetime, timezone
+from time import monotonic
 import time
 from contextlib import asynccontextmanager
 
@@ -11,6 +14,13 @@ from fastapi.responses import JSONResponse, Response
 from app.detector import inspect
 
 UPSTREAM_URL = os.getenv("UPSTREAM_URL", "http://localhost:8000")
+SECURITY_API_URL = os.getenv("SECURITY_API_URL", "")
+WAF_EVENT_TOKEN = os.getenv("WAF_EVENT_TOKEN", "")
+WAF_MODE = os.getenv("WAF_MODE", "block").lower()
+RATE_LIMIT = int(os.getenv("WAF_RATE_LIMIT", "60"))
+RATE_WINDOW_SECONDS = int(os.getenv("WAF_RATE_WINDOW_SECONDS", "60"))
+BLOCKED_IPS = {value.strip() for value in os.getenv("WAF_BLOCKED_IPS", "").split(",") if value.strip()}
+REQUEST_HISTORY: dict[str, deque[float]] = defaultdict(deque)
 
 # 연결 구간마다 새로 정해지는 헤더라 그대로 전달하면 안 된다
 SKIP_HEADERS = {
@@ -32,8 +42,40 @@ SKIP_HEADERS = {
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async with httpx.AsyncClient(base_url=UPSTREAM_URL, timeout=10) as client:
-        app.state.client = client
-        yield
+        if SECURITY_API_URL:
+            async with httpx.AsyncClient(base_url=SECURITY_API_URL, timeout=2) as security_client:
+                app.state.client = client
+                app.state.security_client = security_client
+                yield
+        else:
+            app.state.client = client
+            app.state.security_client = None
+            yield
+
+
+async def report_attack(request: Request, request_id: str, rule: str, action: str, status_code: int, process_time_ms: float):
+    if not request.app.state.security_client:
+        return
+    payload = {
+        "occurred_at": datetime.now(timezone.utc).isoformat(),
+        "client_ip": request.client.host if request.client else "unknown",
+        "method": request.method,
+        "path": request.url.path,
+        "attack_type": rule,
+        "rule_id": rule,
+        "matched": rule,
+        "action": action,
+        "commit_sha": os.getenv("GIT_SHA", "local"),
+        "request_id": request_id,
+        "status_code": status_code,
+        "process_time_ms": process_time_ms,
+    }
+    headers = {"X-WAF-Event-Token": WAF_EVENT_TOKEN} if WAF_EVENT_TOKEN else {}
+    try:
+        await request.app.state.security_client.post("/api/admin/attack-logs", json=payload, headers=headers)
+    except (httpx.RequestError, httpx.HTTPStatusError):
+        # 로그 저장 장애가 WAF 차단을 우회하게 만들면 안 된다.
+        pass
 
 
 # 문서 경로를 끄지 않으면 /docs 요청이 보호 대상 앱으로 전달되지 않는다
@@ -49,13 +91,26 @@ def health():
 async def proxy(request: Request, path: str):
     started_at = time.perf_counter()
     body = await request.body()
+    client_ip = request.client.host if request.client else "unknown"
     # 공격자가 보낸 인코딩을 그대로 보존하기 위해 원본 경로를 쓴다
     raw_path = request.scope["raw_path"]
     query = request.scope["query_string"]
 
-    attack = inspect(request.method, raw_path, query, dict(request.headers), body)
+    now = monotonic()
+    history = REQUEST_HISTORY[client_ip]
+    while history and history[0] <= now - RATE_WINDOW_SECONDS:
+        history.popleft()
+    history.append(now)
+
+    attack = "IP_BLOCKED" if client_ip in BLOCKED_IPS else inspect(
+        request.method, raw_path, query, dict(request.headers), body
+    )
+    if not attack and len(history) > RATE_LIMIT:
+        attack = "RATE_LIMIT"
     if attack:
         request_id = request.headers.get("X-Request-ID", str(uuid.uuid4()))
+        process_time_ms = round((time.perf_counter() - started_at) * 1000, 2)
+        await report_attack(request, request_id, attack, "blocked", 403, process_time_ms)
 
         return JSONResponse(
             {
@@ -69,6 +124,7 @@ async def proxy(request: Request, path: str):
                 "X-Request-ID": request_id,
                 "X-WAF-Action": "BLOCK",
                 "X-Process-Time": f"{(time.perf_counter() - started_at) * 1000:.2f}ms",
+                "Retry-After": str(RATE_WINDOW_SECONDS) if attack == "RATE_LIMIT" else "0",
             },
         )
 
