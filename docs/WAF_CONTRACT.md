@@ -23,6 +23,17 @@
 - `X-WAF-Action: BLOCK`: WAF가 요청을 차단했다는 표시
 - `X-Process-Time`: WAF의 요청 처리 시간
 
+## 요청 검사 범위
+
+WAF는 다음 요청 정보를 검사합니다.
+
+- URL 경로
+- Query String
+- 요청 본문
+- 사용자 입력 가능 HTTP 헤더(`Cookie`, `Authorization`, `Referer`, `User-Agent`, `X-*`)
+
+검사 대상 헤더 자체를 차단하는 것은 아닙니다. 헤더 값에 SQL Injection이나 XSS와 같은 공격 패턴이 포함된 경우에만 요청을 차단합니다.
+
 ## 보안 이벤트 전송 형식
 
 ```json

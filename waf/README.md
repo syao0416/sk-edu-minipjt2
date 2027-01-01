@@ -7,6 +7,7 @@
 - SQL Injection 탐지 및 차단
 - XSS 탐지 및 차단
 - `.env`, `.git` 등 민감 경로 접근 차단
+- Query String, 요청 본문, 사용자 입력 가능 헤더의 공격 패턴 검사
 - 환경변수에 등록된 IP 차단
 - IP별 단기간 과도한 요청 차단(Rate Limit)
 - 차단 결과를 `security-api`에 보안 이벤트로 전송
